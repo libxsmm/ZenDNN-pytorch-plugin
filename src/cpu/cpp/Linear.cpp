@@ -38,6 +38,13 @@ inline void zentorch_linear_impl(
                        post_op_buffers, beta, 1.0f /* alpha */,
                        zentorch_op_name, true /* is_weight_const */,
                        is_weight_prepacked);
+
+  // SFC-CA backend may use a different output buffer (prealloc cache).
+  // Propagate any reassignment back to the caller's result tensor so
+  // zentorch_linear_unary_impl (which returns `result`) sees the data.
+  if (result_2d.data_ptr() != result.data_ptr()) {
+    result = (result.dim() > 2) ? result_2d.view(result.sizes()) : result_2d;
+  }
 }
 
 at::Tensor zentorch_linear_unary_impl(const at::Tensor &input,

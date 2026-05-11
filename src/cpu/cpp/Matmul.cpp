@@ -6,8 +6,18 @@
 #include "EnvReader.hpp"
 #include "MatmulUtils.hpp"
 #include "Ops.hpp"
+#include "sfc_ca/SfcCaMatmul.hpp"
+#include "sfc_ca/LibxsmmGemmDispatch.hpp"
 
 namespace zentorch {
+
+// ---- GEMM profiler ops (callable from Python) ----
+void print_gemm_profile() {
+  zentorch::xsmm_dispatch::GemmProfiler::instance().print_stats();
+}
+void reset_gemm_profile() {
+  zentorch::xsmm_dispatch::GemmProfiler::instance().reset();
+}
 
 // There are two custom group matmul ops which are structurally different, but
 // have a lot of overlap with respect to initialization of tensors and other
@@ -181,6 +191,14 @@ at::Tensor zentorch_matmul_impl(
     const std::vector<at::Tensor> &post_op_buffers, const float &beta,
     const float &alpha, std::string zentorch_op_name,
     const bool is_weight_const, const bool is_weight_prepacked) {
+
+  // Alternative GEMM backend: SFC-CA (Space-Filling Curve, Cache-Aware) GEMM
+  // built on LIBXSMM. Selected via env: ZENTORCH_FORCE_BACKEND=sfc_ca
+  if (sfc_ca_backend_enabled()) {
+    return sfc_ca_matmul_impl(input, weight, bias, result, post_op_ids,
+                              post_op_buffers, beta, alpha, zentorch_op_name,
+                              is_weight_const, is_weight_prepacked);
+  }
 
   return zendnnl_matmul_impl(input, weight, bias, result, post_op_ids,
                              post_op_buffers, beta, alpha, zentorch_op_name,
@@ -584,6 +602,8 @@ TORCH_LIBRARY(zentorch, m) {
         "mat2, Tensor mul_input, Scalar beta=1, Scalar alpha=1, str "
         "zentorch_op_name='zentorch::zentorch_addmm_1dbias_silu_mul') -> "
         "Tensor");
+  m.def("print_gemm_profile() -> ()");
+  m.def("reset_gemm_profile() -> ()");
 }
 
 TORCH_LIBRARY_IMPL(zentorch, CPU, m) {
@@ -629,5 +649,7 @@ TORCH_LIBRARY_IMPL(zentorch, CPU, m) {
   m.impl("zentorch_addmm_1dbias_silu_mul",
          zentorch_addmm_1dbias_unary_binary<UNARY_POST_OP::SILU,
                                             BINARY_POST_OP::MUL>);
+  m.impl("print_gemm_profile", print_gemm_profile);
+  m.impl("reset_gemm_profile", reset_gemm_profile);
 }
 } // namespace zentorch

@@ -93,16 +93,34 @@ The plugin leverages AMD EPYC specific intrinsics and optimizations to accelerat
    conda activate vllm-env
    ```
 
-2. **Build vLLM from Source:**
-   - Follow the official [vLLM Installation Guide](https://docs.vllm.ai/en/stable/getting_started/installation/cpu/#build-wheel-from-source) for detailed, step-by-step instructions.
+2. **Install PyTorch CPU:**
+   ```bash
+   pip install torch==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cpu
+   ```
 
-     > **Important:** Pre-built vLLM CPU binaries are available from [0.13.0](https://docs.vllm.ai/en/stable/getting_started/installation/cpu/#pre-built-wheels), so all currently supported versions can use the published CPU wheels.
+3. **Install vLLM CPU wheel:**
 
-   - Supported versions: 0.15.0, 0.15.1, 0.16.0, 0.17.0, 0.17.1, 0.18.0, 0.18.1, 0.19.0, 0.19.1, 0.20.0. Check out the appropriate release tag before building.
+   Pre-built CPU wheels are available on the [vLLM GitHub releases page](https://github.com/vllm-project/vllm/releases). Use `--no-deps` to prevent pip from pulling CUDA PyTorch:
 
-3. **Install zentorch:**
+   ```bash
+   # vLLM 0.19.1 (tested)
+   pip install https://github.com/vllm-project/vllm/releases/download/v0.19.1/vllm-0.19.1+cpu-cp38-abi3-manylinux_2_35_x86_64.whl --no-deps
+   ```
 
-   | vLLM version | PyTorch version (auto-installed by vLLM) | zentorch install method |
+   Then install vLLM's runtime dependencies:
+   ```bash
+   pip install -r requirements-vllm-cpu.txt   # from the zentorch repo root
+   ```
+
+   > **Note:** pip may show dependency-conflict warnings for `intel-openmp`,
+   > `numba`, or `outlines_core` versions. These are safe to ignore for CPU
+   > inference benchmarking.
+
+   Supported versions: 0.15.0, 0.15.1, 0.16.0, 0.17.0, 0.17.1, 0.18.0, 0.18.1, 0.19.0, 0.19.1, 0.20.0.
+
+4. **Install zentorch:**
+
+   | vLLM version | PyTorch version | zentorch install method |
    |--------------|-----------------|------------------------|
    | 0.15.0 - 0.19.1 | 2.10.0 | PyPI or source |
    | 0.20.0 | 2.11.0 | PyPI or source |
@@ -140,6 +158,8 @@ export VLLM_CPU_KVCACHE_SPACE=120         # GB for KV cache
 export VLLM_CPU_OMP_THREADS_BIND=0-127    # CPU cores to use
 export VLLM_USE_AOT_COMPILE=0            # Disable AOT compile - interferes with freezing
 export TORCHINDUCTOR_AUTOGRAD_CACHE=0    # Disable AOT compile - interferes with freezing
+export ZENTORCH_WEIGHT_PREPACK=1         # Enable weight prepacking for blocked layouts
+export ZENDNNL_MATMUL_ALGO=1             # Use ZenDNN matmul algorithm selection (default)
 ```
 
 #### Performance Libraries
@@ -240,12 +260,24 @@ Mount volumes (`-v`) for model files and any datasets you need inside the contai
 If you don't see "Platform plugin zentorch is activated":
 1. Verify zentorch is installed: `python -c "import zentorch"`
 2. Check vLLM version: `python -c "import vllm; print(vllm.__version__)"` (must be 0.15.0 - 0.20.0)
+3. Check entry_points are registered:
+   ```bash
+   # Find the dist-info directory
+   python -c "import zentorch, pathlib; print(next(pathlib.Path(zentorch.__file__).parent.parent.glob('zentorch*.dist-info')))"
+   # Verify entry_points.txt exists and contains vllm.platform_plugins
+   cat <dist-info-path>/entry_points.txt
+   ```
+   If `entry_points.txt` is missing (common with manual copies or broken editable installs),
+   re-install zentorch properly:
+   ```bash
+   pip install -e /path/to/ZenDNN-pytorch-plugin
+   ```
 
 ### Stale Compilation Cache
 
 After updating zentorch, clear the inductor cache:
 ```bash
-rm -rf ~/.cache/torch_inductor /tmp/torchinductor_*
+rm -rf ~/.cache/vllm/torch_compile_cache ~/.cache/torch_inductor /tmp/torchinductor_*
 ```
 
 ---

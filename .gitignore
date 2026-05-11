@@ -9,3 +9,6 @@ __pycache__
 benchmark/recsys/dlrmv2-mlperf/mlperf.conf
 benchmark/recsys/dlrmv2-mlperf/output
 .hypothesis
+torch_compile_debug/
+results_*.json
+src/cpu/python/zentorch/*.so

@@ -4,6 +4,7 @@
  ******************************************************************************/
 
 #include "Memory.hpp"
+#include "sfc_ca/SfcCaMatmul.hpp"
 #include "zendnnl.hpp"
 
 namespace zentorch {
@@ -28,6 +29,12 @@ zentorch_weight_prepack_for_linear(const at::Tensor &weight,
           weight.scalar_type() == c10::ScalarType::BFloat16,
       "Currently weight prepacking only supports float32 or bfloat16 "
       "dtype for weight tensor");
+
+  // Alternative backend: SFC-CA blocked layout (LIBXSMM VNNI). Selected via
+  // env: ZENTORCH_FORCE_BACKEND=sfc_ca
+  if (sfc_ca_backend_enabled()) {
+    return sfc_ca_weight_prepack(weight, zentorch_op_name);
+  }
 
   // Linear op internally works on transposed weight tensor, so to
   // prepack the weight we need to use transposed weight.

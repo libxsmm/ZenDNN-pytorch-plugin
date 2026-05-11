@@ -37,12 +37,38 @@ file(GLOB ZENTORCH_CPP_SOURCES "${CMAKE_SOURCE_DIR}/src/cpu/cpp/*.cpp")
 set(ZENTORCH_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/src/cpu/cpp/")
 list(REMOVE_ITEM ZENTORCH_CPP_SOURCES "${CMAKE_SOURCE_DIR}/src/cpu/cpp/Bindings.cpp")
 
+# ----------------------------------------------------------------------------
+# SFC-CA GEMM backend (LIBXSMM-based, opt-in via ZENTORCH_FORCE_BACKEND=sfc_ca)
+# ----------------------------------------------------------------------------
+file(GLOB SFC_CA_CPP_SOURCES "${CMAKE_SOURCE_DIR}/src/cpu/cpp/sfc_ca/*.cpp")
+file(GLOB SFC_CA_C_SOURCES   "${CMAKE_SOURCE_DIR}/src/cpu/cpp/sfc_ca/sfc_models/*.c")
+list(APPEND ZENTORCH_CPP_SOURCES ${SFC_CA_CPP_SOURCES} ${SFC_CA_C_SOURCES})
+set(SFC_CA_INCLUDE_DIR
+    "${CMAKE_SOURCE_DIR}/src/cpu/cpp/sfc_ca/"
+    "${CMAKE_SOURCE_DIR}/src/cpu/cpp/sfc_ca/sfc_models/"
+)
+# libxsmm headers are vendored under ZenDNNL's deps/.
+set(SFC_CA_LIBXSMM_INC "${ZENDNNL_INSTALL_PREFIX}/deps/libxsmm/include")
+
 add_library(zentorch SHARED ${ZENTORCH_CPP_SOURCES})
 
 target_compile_options(zentorch
     PUBLIC
     -ffile-prefix-map=${CMAKE_SOURCE_DIR}/=
+    PRIVATE
+    -mavx512f
+    -mavx512bw
+    -mavx512vl
+    -mamx-tile
+    -mamx-bf16
+    -mamx-int8
 )
+# Enable real kNN/roofline predictors (otherwise stub returns K_layers=K).
+# Required by sfc_ca/LibxsmmGemmDispatch.hpp.
+target_compile_definitions(zentorch PRIVATE ZENTORCH_HAS_SFC_MODELS)
+# OpenMP is required by the SFC-CA dispatcher (parallel block scheduling).
+find_package(OpenMP REQUIRED)
+target_link_libraries(zentorch PUBLIC OpenMP::OpenMP_CXX)
 
 add_dependencies(CPUkernels zendnnl::zendnnl_archive)
 add_dependencies(zentorch CPUkernels zendnnl::zendnnl_archive)
@@ -59,6 +85,8 @@ target_include_directories(zentorch PUBLIC
                             ${MHA_INCLUDE_DIR}
                             ${TORCH_INCLUDE_DIRS}
                             ${ZENDNNL_LIBRARY_INC_DIR}
+                            ${SFC_CA_INCLUDE_DIR}
+                            ${SFC_CA_LIBXSMM_INC}
 )
 
 target_link_libraries(zentorch PUBLIC 
